@@ -1,0 +1,4 @@
+project_id = "learn-french-with-linda"
+
+[functions.whatsapp-access]
+verify_jwt = false

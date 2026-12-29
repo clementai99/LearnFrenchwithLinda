@@ -1,0 +1,200 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { getSupabase } from '@/lib/supabase';
+import { trackWhatsAppGroupClick } from '@/lib/pixel';
+
+const TOKEN_KEY = 'lfwl_access_token';
+
+type RegistrationError =
+  | 'duplicate_email'
+  | 'invalid_email'
+  | 'invalid_name'
+  | 'invalid_phone'
+  | 'generic';
+
+interface WhatsAppAccessValue {
+  registered: boolean;
+  registering: boolean;
+  groupUrl: string | null;
+  groupUrlLoading: boolean;
+  error: RegistrationError | null;
+  register: (fullName: string, email: string, phone: string) => Promise<boolean>;
+  openWhatsAppGroup: () => Promise<void>;
+  clearError: () => void;
+}
+
+const WhatsAppAccessContext = createContext<WhatsAppAccessValue | null>(null);
+
+function mapError(message: string | undefined): RegistrationError {
+  switch (message) {
+    case 'duplicate_email':
+      return 'duplicate_email';
+    case 'invalid_email':
+      return 'invalid_email';
+    case 'invalid_name':
+      return 'invalid_name';
+    case 'invalid_phone':
+      return 'invalid_phone';
+    default:
+      return 'generic';
+  }
+}
+
+function readStoredToken(): string | null {
+  try {
+    const token = sessionStorage.getItem(TOKEN_KEY);
+    return token && /^[0-9a-f]{64}$/.test(token) ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeToken(token: string) {
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // private browsing may block storage; the in-memory state still works
+  }
+}
+
+export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
+  const [registered, setRegistered] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [groupUrl, setGroupUrl] = useState<string | null>(null);
+  const [groupUrlLoading, setGroupUrlLoading] = useState(false);
+  const [error, setError] = useState<RegistrationError | null>(null);
+
+  // Restore a verified registration from this browser session without
+  // trusting client state alone: the token is re-verified by the server
+  // the moment the group link is requested.
+  useEffect(() => {
+    if (readStoredToken()) {
+      setRegistered(true);
+    }
+  }, []);
+
+  const register = useCallback(
+    async (fullName: string, email: string, phone: string): Promise<boolean> => {
+      setRegistering(true);
+      setError(null);
+      const supabase = getSupabase();
+      if (!supabase) {
+        setError('generic');
+        return false;
+      }
+      try {
+        const { data, error: rpcError } = await supabase.rpc(
+          'register_french_course_student',
+          {
+            p_full_name: fullName,
+            p_email: email,
+            p_phone_number: phone,
+          },
+        );
+
+        if (rpcError) {
+          setError(mapError(rpcError.message));
+          return false;
+        }
+
+        const result = Array.isArray(data) ? data[0] : data;
+        const token: string | undefined = result?.access_token;
+        if (!token) {
+          setError('generic');
+          return false;
+        }
+
+        storeToken(token);
+        setRegistered(true);
+        return true;
+      } catch {
+        setError('generic');
+        return false;
+      } finally {
+        setRegistering(false);
+      }
+    },
+    [],
+  );
+
+  const openWhatsAppGroup = useCallback(async () => {
+    if (!registered || groupUrlLoading) return;
+    setGroupUrlLoading(true);
+    try {
+      const token = readStoredToken();
+      if (!token) {
+        setRegistered(false);
+        return;
+      }
+
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/whatsapp-access`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({ token }),
+        },
+      );
+
+      if (!response.ok) {
+        setRegistered(false);
+        setError('generic');
+        return;
+      }
+
+      const payload: { groupUrl?: unknown } = await response.json().catch(() => ({}));
+      const url = typeof payload.groupUrl === 'string' ? payload.groupUrl : null;
+      if (!url || !url.startsWith('https://chat.whatsapp.com/')) {
+        setRegistered(false);
+        setError('generic');
+        return;
+      }
+
+      setGroupUrl(url);
+      trackWhatsAppGroupClick();
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      setError('generic');
+    } finally {
+      setGroupUrlLoading(false);
+    }
+  }, [registered, groupUrlLoading]);
+
+  const value = useMemo<WhatsAppAccessValue>(
+    () => ({
+      registered,
+      registering,
+      groupUrl,
+      groupUrlLoading,
+      error,
+      register,
+      openWhatsAppGroup,
+      clearError: () => setError(null),
+    }),
+    [registered, registering, groupUrl, groupUrlLoading, error, register, openWhatsAppGroup],
+  );
+
+  return (
+    <WhatsAppAccessContext.Provider value={value}>
+      {children}
+    </WhatsAppAccessContext.Provider>
+  );
+}
+
+export function useWhatsAppAccess(): WhatsAppAccessValue {
+  const ctx = useContext(WhatsAppAccessContext);
+  if (!ctx) {
+    throw new Error('useWhatsAppAccess must be used within WhatsAppAccessProvider');
+  }
+  return ctx;
+}
