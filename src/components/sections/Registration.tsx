@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, CalendarDays, CheckCircle2, Loader2, Lock, MessageCircle } from 'lucide-react';
+import { AlertCircle, CalendarDays, CheckCircle2, Loader2, Lock, MessageCircle, RotateCcw } from 'lucide-react';
 import { useWhatsAppAccess } from '@/context/WhatsAppAccessContext';
 import { trackLead, trackCompleteRegistration } from '@/lib/pixel';
 import { useWhatsAppCta } from '@/hooks/useWhatsAppCta';
@@ -15,12 +15,13 @@ interface FieldErrors {
 }
 
 export function Registration() {
-  const { registered, registering, error, register, clearError } = useWhatsAppAccess();
+  const { registered, registering, error, register, recoverAccess, clearError } = useWhatsAppAccess();
   const { handleWhatsAppCta } = useWhatsAppCta();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [showRecovery, setShowRecovery] = useState(false);
 
   const validate = (): boolean => {
     const errors: FieldErrors = {};
@@ -46,6 +47,19 @@ export function Registration() {
       trackLead();
       trackCompleteRegistration();
     }
+  };
+
+  const handleRecovery = async (e: FormEvent) => {
+    e.preventDefault();
+    clearError();
+    if (!EMAIL_PATTERN.test(email.trim()) || !PHONE_PATTERN.test(phone.trim())) {
+      setFieldErrors({
+        email: EMAIL_PATTERN.test(email.trim()) ? undefined : 'Please enter a valid email address.',
+        phone: PHONE_PATTERN.test(phone.trim()) ? undefined : 'Please enter a valid phone number.',
+      });
+      return;
+    }
+    await recoverAccess(email.trim(), phone.trim());
   };
 
   const inputClass = (hasError: boolean) =>
@@ -211,15 +225,120 @@ export function Registration() {
               className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4"
             >
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
-              <p className="text-sm leading-relaxed text-red-700">
-                {error === 'duplicate_email'
-                  ? 'This email address has already been used to register. If you have already registered, please use the same browser session to access your WhatsApp group, or contact us if you need help.'
-                  : error === 'invalid_email'
-                    ? 'Your email address could not be verified. Please check it and try again.'
-                    : error === 'invalid_phone'
-                      ? 'Your phone number could not be verified. Please check it and try again.'
-                      : 'Your registration could not be completed right now. Please check your details and try again.'}
+              <div className="text-sm leading-relaxed text-red-700">
+                <p>
+                  {error === 'duplicate_email'
+                    ? 'This email address has already been registered. If you registered recently, use the “I already registered” option below with the same email and phone number to regain your WhatsApp group access.'
+                    : error === 'invalid_email'
+                      ? 'Your email address could not be verified. Please check it and try again.'
+                      : error === 'invalid_phone'
+                        ? 'Your phone number could not be verified. Please check it and try again.'
+                        : 'Your registration could not be completed right now. Please check your details and try again.'}
+                </p>
+                {error === 'duplicate_email' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearError();
+                      setShowRecovery(true);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1.5 font-semibold text-gold-dark underline underline-offset-2 hover:text-ink"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    I already registered — restore my access
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {showRecovery && (
+            <div className="mt-6 rounded-2xl border border-gold/30 bg-champagne/40 p-5">
+              <p className="font-display text-base font-semibold text-ink">
+                Already registered? Restore your access
               </p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                Enter the same email address and phone number you registered
+                with, and we will unlock the WhatsApp group for you again.
+              </p>
+              <form onSubmit={handleRecovery} noValidate className="mt-4 space-y-4">
+                <div>
+                  <label htmlFor="recover-email" className="mb-2 block text-sm font-semibold text-ink">
+                    Email Address
+                  </label>
+                  <input
+                    id="recover-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    }}
+                    placeholder="you@example.com"
+                    className={inputClass(Boolean(fieldErrors.email))}
+                  />
+                  {fieldErrors.email && (
+                    <p role="alert" className="mt-2 text-sm text-red-600">
+                      {fieldErrors.email}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="recover-phone" className="mb-2 block text-sm font-semibold text-ink">
+                    Phone Number
+                  </label>
+                  <input
+                    id="recover-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (fieldErrors.phone) setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                    }}
+                    placeholder="e.g. 0801 234 5678"
+                    className={inputClass(Boolean(fieldErrors.phone))}
+                  />
+                  {fieldErrors.phone && (
+                    <p role="alert" className="mt-2 text-sm text-red-600">
+                      {fieldErrors.phone}
+                    </p>
+                  )}
+                </div>
+                {error === 'generic' && (
+                  <p role="alert" className="text-sm text-red-600">
+                    We could not find a registration matching those details.
+                    Please double-check your email and phone number.
+                  </p>
+                )}
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="submit"
+                    disabled={registering}
+                    className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-ink px-6 py-3 text-xs font-bold uppercase tracking-widest text-white transition-all duration-300 hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {registering ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Checking...
+                      </>
+                    ) : (
+                      'RESTORE MY ACCESS'
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRecovery(false);
+                      clearError();
+                    }}
+                    className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-gold/40 px-6 py-3 text-xs font-bold uppercase tracking-widest text-ink transition-colors duration-300 hover:bg-champagne/60"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 

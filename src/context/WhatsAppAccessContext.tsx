@@ -26,6 +26,7 @@ interface WhatsAppAccessValue {
   groupUrlLoading: boolean;
   error: RegistrationError | null;
   register: (fullName: string, email: string, phone: string) => Promise<boolean>;
+  recoverAccess: (email: string, phone: string) => Promise<boolean>;
   openWhatsAppGroup: () => Promise<void>;
   clearError: () => void;
 }
@@ -124,6 +125,42 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const recoverAccess = useCallback(
+    async (email: string, phone: string): Promise<boolean> => {
+      setRegistering(true);
+      setError(null);
+      const supabase = getSupabase();
+      if (!supabase) {
+        setError('generic');
+        return false;
+      }
+      try {
+        const { data, error: rpcError } = await supabase.rpc(
+          'recover_french_course_access',
+          {
+            p_email: email,
+            p_phone_number: phone,
+          },
+        );
+
+        if (rpcError || typeof data !== 'string' || !data) {
+          setError(rpcError ? mapError(rpcError.message) : 'generic');
+          return false;
+        }
+
+        storeToken(data);
+        setRegistered(true);
+        return true;
+      } catch {
+        setError('generic');
+        return false;
+      } finally {
+        setRegistering(false);
+      }
+    },
+    [],
+  );
+
   const openWhatsAppGroup = useCallback(async () => {
     if (!registered || groupUrlLoading) return;
     setGroupUrlLoading(true);
@@ -178,10 +215,11 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
       groupUrlLoading,
       error,
       register,
+      recoverAccess,
       openWhatsAppGroup,
       clearError: () => setError(null),
     }),
-    [registered, registering, groupUrl, groupUrlLoading, error, register, openWhatsAppGroup],
+    [registered, registering, groupUrl, groupUrlLoading, error, register, recoverAccess, openWhatsAppGroup],
   );
 
   return (
