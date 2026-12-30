@@ -31,7 +31,26 @@ interface WhatsAppAccessValue {
   clearError: () => void;
 }
 
-const WhatsAppAccessContext = createContext<WhatsAppAccessValue | null>(null);
+// Fallback keeps the page rendering (CTAs scroll to the registration form)
+// if a stale hot-reload ever serves this context module twice, instead of
+// crashing the whole tree.
+const defaultValue: WhatsAppAccessValue = {
+  registered: false,
+  registering: false,
+  groupUrl: null,
+  groupUrlLoading: false,
+  error: null,
+  register: async () => false,
+  recoverAccess: async () => false,
+  openWhatsAppGroup: async () => {
+    document
+      .getElementById('register')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
+  clearError: () => {},
+};
+
+const WhatsAppAccessContext = createContext<WhatsAppAccessValue>(defaultValue);
 
 function mapError(message: string | undefined): RegistrationError {
   switch (message) {
@@ -230,9 +249,5 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
 }
 
 export function useWhatsAppAccess(): WhatsAppAccessValue {
-  const ctx = useContext(WhatsAppAccessContext);
-  if (!ctx) {
-    throw new Error('useWhatsAppAccess must be used within WhatsAppAccessProvider');
-  }
-  return ctx;
+  return useContext(WhatsAppAccessContext);
 }
