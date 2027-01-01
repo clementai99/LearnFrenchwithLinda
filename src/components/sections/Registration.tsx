@@ -233,7 +233,9 @@ export function Registration() {
                       ? 'Your email address could not be verified. Please check it and try again.'
                       : error === 'invalid_phone'
                         ? 'Your phone number could not be verified. Please check it and try again.'
-                        : 'Your registration could not be completed right now. Please check your details and try again.'}
+                        : error === 'configuration'
+                          ? 'Registration is temporarily unavailable because the live site is missing its database connection settings. Please contact the site owner.'
+                          : 'Your registration could not be completed right now. Please check your details and try again.'}
                 </p>
                 {error === 'duplicate_email' && (
                   <button

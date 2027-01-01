@@ -17,6 +17,7 @@ type RegistrationError =
   | 'invalid_email'
   | 'invalid_name'
   | 'invalid_phone'
+  | 'configuration'
   | 'generic';
 
 interface WhatsAppAccessValue {
@@ -62,6 +63,8 @@ function mapError(message: string | undefined): RegistrationError {
       return 'invalid_name';
     case 'invalid_phone':
       return 'invalid_phone';
+    case 'configuration_missing':
+      return 'configuration';
     default:
       return 'generic';
   }
@@ -104,12 +107,13 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
     async (fullName: string, email: string, phone: string): Promise<boolean> => {
       setRegistering(true);
       setError(null);
-      const supabase = getSupabase();
-      if (!supabase) {
-        setError('generic');
-        return false;
-      }
       try {
+        const supabase = getSupabase();
+        if (!supabase) {
+          setError('configuration');
+          return false;
+        }
+
         const { data, error: rpcError } = await supabase.rpc(
           'register_french_course_student',
           {
@@ -148,12 +152,13 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
     async (email: string, phone: string): Promise<boolean> => {
       setRegistering(true);
       setError(null);
-      const supabase = getSupabase();
-      if (!supabase) {
-        setError('generic');
-        return false;
-      }
       try {
+        const supabase = getSupabase();
+        if (!supabase) {
+          setError('configuration');
+          return false;
+        }
+
         const { data, error: rpcError } = await supabase.rpc(
           'recover_french_course_access',
           {
