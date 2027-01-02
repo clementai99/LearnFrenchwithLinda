@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -90,11 +91,18 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
   const [groupUrlLoading, setGroupUrlLoading] = useState(false);
   const [error, setError] = useState<RegistrationError | null>(null);
 
+  // Refs mirror the state so a submit handler that already holds this
+  // callback (e.g. one mid-flight in the one-click registration flow) does
+  // not read a stale "registered" or "groupUrlLoading" closure value.
+  const registeredRef = useRef(false);
+  const groupUrlLoadingRef = useRef(false);
+
   // Restore a verified registration from this browser session without
   // trusting client state alone: the token is re-verified by the server
   // the moment the group link is requested.
   useEffect(() => {
     if (readStoredToken()) {
+      registeredRef.current = true;
       setRegistered(true);
     }
   }, []);
@@ -132,6 +140,7 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
         }
 
         storeToken(token);
+        registeredRef.current = true;
         setRegistered(true);
         return true;
       } catch {
@@ -169,6 +178,7 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
         }
 
         storeToken(data);
+        registeredRef.current = true;
         setRegistered(true);
         return true;
       } catch {
@@ -182,11 +192,13 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
   );
 
   const openWhatsAppGroup = useCallback(async (targetWindow?: Window | null): Promise<boolean> => {
-    if (!registered || groupUrlLoading) return false;
+    if (!registeredRef.current || groupUrlLoadingRef.current) return false;
+    groupUrlLoadingRef.current = true;
     setGroupUrlLoading(true);
     try {
       const token = readStoredToken();
       if (!token) {
+        registeredRef.current = false;
         setRegistered(false);
         targetWindow?.close();
         return false;
@@ -205,6 +217,7 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
       );
 
       if (!response.ok) {
+        registeredRef.current = false;
         setRegistered(false);
         setError('generic');
         targetWindow?.close();
@@ -214,6 +227,7 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
       const payload: { groupUrl?: unknown } = await response.json().catch(() => ({}));
       const url = typeof payload.groupUrl === 'string' ? payload.groupUrl : null;
       if (!url || !url.startsWith('https://chat.whatsapp.com/')) {
+        registeredRef.current = false;
         setRegistered(false);
         setError('generic');
         targetWindow?.close();
@@ -236,9 +250,10 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
       targetWindow?.close();
       return false;
     } finally {
+      groupUrlLoadingRef.current = false;
       setGroupUrlLoading(false);
     }
-  }, [registered, groupUrlLoading]);
+  }, []);
 
   const value = useMemo<WhatsAppAccessValue>(
     () => ({

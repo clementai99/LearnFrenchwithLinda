@@ -15,7 +15,7 @@ interface FieldErrors {
 }
 
 export function Registration() {
-  const { registered, registering, error, register, recoverAccess, clearError } = useWhatsAppAccess();
+  const { registered, registering, groupUrlLoading, error, register, recoverAccess, openWhatsAppGroup, clearError } = useWhatsAppAccess();
   const { handleWhatsAppCta } = useWhatsAppCta();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -41,11 +41,26 @@ export function Registration() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     clearError();
+    if (registering) return;
     if (!validate()) return;
+
+    // The blank window must be opened synchronously inside the click
+    // gesture; opening it after the awaited database call is blocked as a
+    // popup on mobile browsers. It is navigated or closed once the
+    // server confirms the registration.
+    const pendingWindow = window.open('about:blank', '_blank');
+
     const success = await register(fullName.trim(), email.trim(), phone.trim());
-    if (success) {
-      trackLead();
-      trackCompleteRegistration();
+    if (!success) {
+      pendingWindow?.close();
+      return;
+    }
+
+    trackLead();
+    trackCompleteRegistration();
+    const opened = await openWhatsAppGroup(pendingWindow);
+    if (!opened) {
+      pendingWindow?.close();
     }
   };
 
@@ -93,7 +108,7 @@ export function Registration() {
               onClick={() => void handleWhatsAppCta()}
               className="mt-8 inline-flex min-h-[56px] w-full items-center justify-center gap-3 rounded-full bg-whatsapp px-8 py-4 text-sm font-bold tracking-wide text-white shadow-lg shadow-whatsapp/25 transition-all duration-300 hover:-translate-y-0.5 hover:bg-whatsapp-dark hover:shadow-xl hover:shadow-whatsapp/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-whatsapp-dark focus-visible:ring-offset-2 sm:w-auto"
             >
-              {registering ? (
+              {groupUrlLoading ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               ) : (
                 <MessageCircle className="h-5 w-5" aria-hidden="true" />
@@ -347,15 +362,18 @@ export function Registration() {
           <button
             type="submit"
             disabled={registering}
-            className="mt-8 inline-flex min-h-[56px] w-full items-center justify-center gap-3 rounded-full bg-ink px-8 py-4 text-sm font-bold uppercase tracking-widest text-white transition-all duration-300 hover:bg-black hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-8 inline-flex min-h-[56px] w-full items-center justify-center gap-3 rounded-full bg-whatsapp px-8 py-4 text-sm font-bold tracking-wide text-white shadow-lg shadow-whatsapp/25 transition-all duration-300 hover:-translate-y-0.5 hover:bg-whatsapp-dark hover:shadow-xl hover:shadow-whatsapp/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-whatsapp-dark focus-visible:ring-offset-2 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
           >
             {registering ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                Processing...
+                OPENING YOUR WHATSAPP GROUP...
               </>
             ) : (
-              'COMPLETE REGISTRATION'
+              <>
+                <WhatsappIcon className="h-5 w-5" />
+                REGISTER &amp; JOIN WHATSAPP GROUP
+              </>
             )}
           </button>
 
@@ -368,7 +386,8 @@ export function Registration() {
 
         <p className="mt-8 flex items-center justify-center gap-2 text-center text-sm text-muted">
           <WhatsappIcon className="h-4 w-4 text-whatsapp" />
-          After registering, you will unlock the official WhatsApp group.
+          One click registers you and opens the official WhatsApp group
+          automatically.
         </p>
       </div>
     </section>
