@@ -28,7 +28,7 @@ interface WhatsAppAccessValue {
   error: RegistrationError | null;
   register: (fullName: string, email: string, phone: string) => Promise<boolean>;
   recoverAccess: (email: string, phone: string) => Promise<boolean>;
-  openWhatsAppGroup: () => Promise<void>;
+  openWhatsAppGroup: (targetWindow?: Window | null) => Promise<boolean>;
   clearError: () => void;
 }
 
@@ -43,11 +43,7 @@ const defaultValue: WhatsAppAccessValue = {
   error: null,
   register: async () => false,
   recoverAccess: async () => false,
-  openWhatsAppGroup: async () => {
-    document
-      .getElementById('register')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  },
+  openWhatsAppGroup: async () => false,
   clearError: () => {},
 };
 
@@ -185,14 +181,15 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const openWhatsAppGroup = useCallback(async () => {
-    if (!registered || groupUrlLoading) return;
+  const openWhatsAppGroup = useCallback(async (targetWindow?: Window | null): Promise<boolean> => {
+    if (!registered || groupUrlLoading) return false;
     setGroupUrlLoading(true);
     try {
       const token = readStoredToken();
       if (!token) {
         setRegistered(false);
-        return;
+        targetWindow?.close();
+        return false;
       }
 
       const response = await fetch(
@@ -210,7 +207,8 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
       if (!response.ok) {
         setRegistered(false);
         setError('generic');
-        return;
+        targetWindow?.close();
+        return false;
       }
 
       const payload: { groupUrl?: unknown } = await response.json().catch(() => ({}));
@@ -218,14 +216,25 @@ export function WhatsAppAccessProvider({ children }: { children: ReactNode }) {
       if (!url || !url.startsWith('https://chat.whatsapp.com/')) {
         setRegistered(false);
         setError('generic');
-        return;
+        targetWindow?.close();
+        return false;
       }
 
       setGroupUrl(url);
       trackWhatsAppGroupClick();
-      window.open(url, '_blank', 'noopener,noreferrer');
+      if (targetWindow) {
+        targetWindow.location.href = url;
+      } else {
+        const openedWindow = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!openedWindow) {
+          window.location.assign(url);
+        }
+      }
+      return true;
     } catch {
       setError('generic');
+      targetWindow?.close();
+      return false;
     } finally {
       setGroupUrlLoading(false);
     }
